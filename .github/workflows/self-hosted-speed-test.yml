@@ -1,0 +1,41 @@
+name: Self-hosted Runner Speed Test
+
+# 临时验证 workflow：仅用于对比 self-hosted runner 与 GitHub hosted runner 的接单/构建速度。
+# 不触发任何生产部署，不改 ci-cd.yml。验证完成后删除本文件与 test/self-hosted-speed 分支。
+on:
+  workflow_dispatch:
+
+jobs:
+  speed-test:
+    runs-on: self-hosted
+    timeout-minutes: 20
+    steps:
+      - name: 记录开始时间
+        run: echo "JOB_START=$(date -u +%s)" >> "$GITHUB_ENV"
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: 环境信息
+        run: |
+          echo "runner.os=${{ runner.os }}"
+          echo "runner.arch=${{ runner.arch }}"
+          echo "runner.name=${{ runner.name }}"
+          uname -m
+          nproc
+
+      - name: 构建速度基线（npm ci + build）
+        run: |
+          echo "=== 构建开始 $(date -u +%H:%M:%S) ==="
+          START=$(date +%s)
+          npm ci --no-audit --no-fund >/tmp/speedtest-npmci.log 2>&1 || { tail -20 /tmp/speedtest-npmci.log; exit 1; }
+          echo "npm ci 耗时=$(( $(date +%s) - START ))秒"
+          START=$(date +%s)
+          NODE_OPTIONS="--max-old-space-size=8192" npm run build >/tmp/speedtest-build.log 2>&1 || { tail -30 /tmp/speedtest-build.log; exit 1; }
+          echo "npm run build 耗时=$(( $(date +%s) - START ))秒"
+          echo "=== 构建结束 $(date -u +%H:%M:%S) ==="
+
+      - name: 汇总
+        run: |
+          echo "=== 总耗时 $(( $(date +%s) - JOB_START ))秒 ==="
+          echo "对比基线：GitHub hosted runner build=155秒（2分35秒），deploy=954秒（15分54秒）"
